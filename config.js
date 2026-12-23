@@ -1,6 +1,6 @@
 // Осы файлды еркін өзгерте бер.
 module.exports = {
-  autoRole: 'Көрермен',
+  autoRole: '🎮 Балалар',
   gameRoles: [
     { name: 'Minecraft', emoji: '⛏️', color: 0x57a639 },
     { name: 'Roblox', emoji: '🟥', color: 0xe2231a },
@@ -13,31 +13,23 @@ module.exports = {
     { level: 15, name: 'Ардагер', color: 0x9b59b6 },
     { level: 30, name: 'Аңыз', color: 0xf1c40f },
   ],
-  // readOnly: тек бот пен админ жазады
-  layout: [
-    { category: '📌 АҚПАРАТ', channels: [
-      { key: 'welcome', name: 'қош-келдің', readOnly: true },
-      { key: 'rules', name: 'ережелер', readOnly: true },
-      { key: 'roles', name: 'рөл-таңдау', readOnly: true },
-      { key: 'videos', name: 'жаңа-видео', readOnly: true },
-    ] },
-    { category: '💬 ҚАУЫМДАСТЫҚ', channels: [
-      { key: 'chat', name: 'жалпы-чат' },
-      { key: 'ideas', name: 'видео-идеялар' },
-      { key: 'games', name: 'мини-ойындар' },
-    ] },
-    { category: '🔊 ДАУЫСТЫҚ', channels: [
-      { key: 'lobby', name: '➕ Бөлме ашу', type: 'voice' },
-    ] },
-  ],
-  rules: [
-    'Бір-біріңді сыйла, қорлама.',
-    'Боқтық сөз жазба: бот өшіріп, ескерту береді.',
-    'Спам мен рұқсатсыз жарнама жасама.',
-    'Жеке мәліметіңді ешкімге берме.',
-  ],
+  // Сервердегі дайын каналдар. Эмодзи мен сызықшаны жазбаса да болады. Керек емесін null қыл.
+  channels: {
+    welcome: 'қош-келдің',
+    roles: 'рөл-таңдау',
+    games: 'командалар',
+    modlog: 'жаза-журналы',
+  },
+  adminCategory: 'ӘКІМШІЛІК', // жасырын bot-data каналы осында ашылады
+  // YouTube хабары. Серверде бөлек YouTube боты бар, сондықтан әзірге бос.
+  // Мысал: { id: 'UC...', channel: 'qbekbolat' }
+  youtube: [],
+  inviteAllowedIn: ['серіктестер', 'сілтемелер'],
+  spam: { messages: 6, seconds: 7, mentions: 6 },
+  // Әр 3 ескерту сайын мут ұзарады: 10 минут, 1 сағат, 1 күн
   warnsBeforeMute: 3,
-  muteMinutes: 10,
+  muteMinutes: [10, 60, 1440],
+  warnsExpireDays: 30,
   // Сөздің БАСЫ осылай басталса ұсталады. Керегін қос, артығын өшір.
   badWords: ['хуй', 'хуе', 'хуё', 'пизд', 'ебан', 'ебат', 'бляд', 'блять', 'сука', 'мудак', 'пидор', 'қотақ', 'котак', 'көтақ', 'сігей', 'fuck', 'bitch'],
   // Бірінші жауап дұрыс, бот оларды өзі араластырады

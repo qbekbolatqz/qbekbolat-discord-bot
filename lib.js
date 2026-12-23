@@ -19,4 +19,23 @@ function shuffle(a) {
   for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
   return a;
 }
-module.exports = { hasBadWord, levelOf, xpFor, parseFeed, shuffle };
+const norm = (s) => s.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+const hasInvite = (t) => /(discord\.gg|discord(app)?\.com\/invite)\/[\w-]+/i.test(t);
+// Мут минуты, әлде 0
+function muteFor(warns, every, steps) {
+  if (!warns || warns % every) return 0;
+  return steps[Math.min(warns / every, steps.length) - 1];
+}
+function spamTracker({ messages, seconds }) {
+  const seen = new Map();
+  return (id, now = Date.now()) => {
+    const list = (seen.get(id) ?? []).filter((t) => now - t < seconds * 1000);
+    list.push(now);
+    seen.set(id, list);
+    if (seen.size > 5000) seen.delete(seen.keys().next().value);
+    if (list.length < messages) return false;
+    seen.delete(id);
+    return true;
+  };
+}
+module.exports = { norm, hasInvite, muteFor, spamTracker, hasBadWord, levelOf, xpFor, parseFeed, shuffle };

@@ -1,14 +1,14 @@
 const http = require('node:http');
 const { Client, GatewayIntentBits: I, PermissionFlagsBits: P, ChannelType: T, ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder, MessageFlags } = require('discord.js');
 const cfg = require('./config');
-const { hasBadWord, levelOf, xpFor, parseFeed, shuffle } = require('./lib');
+const { norm, hasInvite, muteFor, spamTracker, hasBadWord, levelOf, xpFor, parseFeed, shuffle } = require('./lib');
 const commands = require('./commands');
 
-const { DISCORD_TOKEN, GUILD_ID, YOUTUBE_CHANNELS = '', PORT = 3000 } = process.env;
+const { DISCORD_TOKEN, GUILD_ID, PORT = 3000 } = process.env;
 if (!DISCORD_TOKEN || !GUILD_ID) { console.error('DISCORD_TOKEN және GUILD_ID айнымалыларын қой.'); process.exit(1); }
 
 const client = new Client({
-  intents: [I.Guilds, I.GuildMembers, I.GuildMessages, I.MessageContent, I.GuildVoiceStates],
+  intents: [I.Guilds, I.GuildMembers, I.GuildMessages, I.MessageContent],
   allowedMentions: { parse: ['users'] },
 });
 http.createServer((_, res) => { res.writeHead(200); res.end(client.isReady() ? 'ok' : 'starting'); }).listen(PORT);
@@ -18,9 +18,9 @@ let data = { users: {}, videos: {} };
 let dirty = false, loaded = false;
 const user = (id) => (data.users[id] ??= { xp: 0, warns: 0 });
 const guild = () => client.guilds.cache.get(GUILD_ID);
-const byName = (name) => guild()?.channels.cache.find((c) => c.name === name);
-const keyName = (key) => cfg.layout.flatMap((l) => l.channels).find((c) => c.key === key).name;
-const channel = (key) => byName(keyName(key));
+const TEXT = [T.GuildText, T.GuildAnnouncement];
+const byName = (name) => name && guild()?.channels.cache.find((c) => TEXT.includes(c.type) && norm(c.name) === norm(name));
+const channel = (key) => byName(cfg.channels[key]);
 const role = (name) => guild()?.roles.cache.find((r) => r.name === name);
 
 async function load() {
@@ -50,36 +50,32 @@ async function save() {
 // ---- /setup
 async function setup(g) {
   await g.channels.fetch(); await g.roles.fetch();
-  const wanted = [{ name: cfg.autoRole, color: 0x95a5a6 }, ...cfg.gameRoles, ...cfg.levelRoles];
-  for (const r of wanted) if (!role(r.name)) await g.roles.create({ name: r.name, colors: { primaryColor: r.color }, permissions: [] });
+  for (const r of [...cfg.gameRoles, ...cfg.levelRoles]) if (!role(r.name)) await g.roles.create({ name: r.name, colors: { primaryColor: r.color }, permissions: [] });
   const me = client.user.id;
-  const fresh = new Set();
-  if (!byName('bot-data')) await g.channels.create({ name: 'bot-data', type: T.GuildText, permissionOverwrites: [
-    { id: g.id, deny: [P.ViewChannel] },
-    { id: me, allow: [P.ViewChannel, P.SendMessages, P.AttachFiles, P.ReadMessageHistory] },
-  ] });
-  for (const group of cfg.layout) {
-    let cat = g.channels.cache.find((c) => c.type === T.GuildCategory && c.name === group.category);
-    for (const ch of group.channels) {
-      if (byName(ch.name)) continue;
-      cat ??= await g.channels.create({ name: group.category, type: T.GuildCategory });
-      await g.channels.create({
-        name: ch.name, parent: cat.id, type: ch.type === 'voice' ? T.GuildVoice : T.GuildText,
-        permissionOverwrites: ch.readOnly ? [
-          { id: g.id, deny: [P.SendMessages] },
-          { id: me, allow: [P.ViewChannel, P.SendMessages, P.EmbedLinks] },
-        ] : [],
-      });
-      fresh.add(ch.key);
-    }
-  }
-  if (fresh.has('rules')) await channel('rules').send({ embeds: [new EmbedBuilder().setTitle('📜 Ережелер').setColor(0xe67e22).setDescription(cfg.rules.map((r, i) => `**${i + 1}.** ${r}`).join('\n'))] });
-  if (fresh.has('roles')) await channel('roles').send({
-    embeds: [new EmbedBuilder().setTitle('🎮 Қай ойынды ойнайсың?').setColor(0x2ecc71).setDescription('Батырманы бассаң рөл беріледі, қайта бассаң алынады.')],
-    components: [new ActionRowBuilder().addComponents(cfg.gameRoles.map((r, i) => new ButtonBuilder().setCustomId(`role:${i}`).setLabel(r.name).setEmoji(r.emoji).setStyle(ButtonStyle.Secondary)))],
+  if (!byName('bot-data')) await g.channels.create({
+    name: 'bot-data', type: T.GuildText,
+    parent: g.channels.cache.find((c) => c.type === T.GuildCategory && norm(c.name) === norm(cfg.adminCategory))?.id,
+    permissionOverwrites: [
+      { id: g.id, deny: [P.ViewChannel] },
+      { id: me, allow: [P.ViewChannel, P.SendMessages, P.AttachFiles, P.ReadMessageHistory] },
+    ],
   });
+  const out = channel('roles');
+  if (out) {
+    const post = {
+      embeds: [new EmbedBuilder().setTitle('🎮 Қай ойынды ойнайсың?').setColor(0x2ecc71).setDescription('Батырманы бассаң рөл беріледі, қайта бассаң алынады.')],
+      components: [new ActionRowBuilder().addComponents(cfg.gameRoles.map((r, i) => new ButtonBuilder().setCustomId(`role:${i}`).setLabel(r.name).setEmoji(r.emoji).setStyle(ButtonStyle.Secondary)))],
+    };
+    const old = (await out.messages.fetch({ limit: 50 })).find((m) => m.author.id === me && m.components.length);
+    await (old ? old.edit(post) : out.send(post));
+  }
   dirty = true; await save();
-  return fresh.size;
+  const lines = Object.entries(cfg.channels).map(([k, n]) => `${channel(k) ? '✅' : '❌'} ${n}`);
+  const top = g.members.me.roles.highest;
+  const auto = role(cfg.autoRole);
+  if (!auto) lines.push(`❌ автороль табылмады: ${cfg.autoRole}`);
+  else lines.push(top.comparePositionTo(auto) > 0 ? `✅ автороль: ${auto.name}` : `⚠️ Сервер баптауы → Рөлдер: «${top.name}» рөлін «${auto.name}» рөлінен жоғары қой`);
+  return lines.join('\n');
 }
 
 // ---- Деңгей
@@ -94,25 +90,47 @@ async function addXp(member, amount) {
 }
 
 // ---- Модерация
-async function moderate(m) {
-  if (m.member?.permissions.has(P.ManageMessages) || !hasBadWord(m.content, cfg.badWords)) return false;
-  await m.delete().catch(() => {});
-  const u = user(m.author.id); u.warns++; dirty = true;
-  let text = `⚠️ ${m.author}, боқтық сөз жазба! Ескерту: ${u.warns}/${cfg.warnsBeforeMute}`;
-  if (u.warns >= cfg.warnsBeforeMute) {
-    u.warns = 0;
-    if (m.member?.moderatable) { await m.member.timeout(cfg.muteMinutes * 60_000, 'Боқтық сөз'); text = `🔇 ${m.author} ${cfg.muteMinutes} минутқа мут алды.`; }
+const isSpam = spamTracker(cfg.spam);
+const DAY = 86_400_000;
+const span = (min) => (min >= 1440 ? `${Math.round(min / 1440)} күн` : min >= 60 ? `${Math.round(min / 60)} сағат` : `${min} минут`);
+async function modlog(title, target, by, reason, color = 0xe67e22) {
+  await channel('modlog')?.send({ embeds: [new EmbedBuilder().setTitle(title).setColor(color).setTimestamp()
+    .addFields({ name: 'Кім', value: `${target}`, inline: true }, { name: 'Кім берді', value: `${by}`, inline: true }, { name: 'Себебі', value: (reason || 'көрсетілмеген').slice(0, 1000) })], allowedMentions: { parse: [] } });
+}
+// Ескерту қосып, керек болса мут береді. Чатқа жазылатын мәтінді қайтарады.
+async function punish(member, reason, by = client.user) {
+  const u = user(member.id);
+  if (Date.now() - (u.last ?? 0) > cfg.warnsExpireDays * DAY) u.warns = 0;
+  u.warns++; u.last = Date.now(); dirty = true;
+  const min = muteFor(u.warns, cfg.warnsBeforeMute, cfg.muteMinutes);
+  if (min && member.moderatable) {
+    await member.timeout(min * 60_000, reason);
+    await modlog(`🔇 Мут: ${span(min)}`, member, by, `${reason} (${u.warns}-ескерту)`, 0xe74c3c);
+    return `🔇 ${member}, ${span(min)} мут. Себебі: ${reason}`;
   }
-  const note = await m.channel.send(text);
+  await modlog(`⚠️ ${u.warns}-ескерту`, member, by, min ? `${reason}. Мут берілмеді: бот рөлі төмен` : reason);
+  return `⚠️ ${member}, ${u.warns}-ескерту. Себебі: ${reason}`;
+}
+async function moderate(m, edited = false) {
+  if (!m.member || m.member.permissions.has(P.ManageMessages)) return false;
+  let reason;
+  if (hasBadWord(m.content, cfg.badWords)) reason = 'боқтық сөз';
+  else if (hasInvite(m.content) && !cfg.inviteAllowedIn.some((n) => norm(n) === norm(m.channel.name))) reason = 'рұқсатсыз сервер сілтемесі';
+  else if (m.mentions.users.size >= cfg.spam.mentions) reason = 'көп адамды белгілеу';
+  else if (!edited && isSpam(m.author.id)) reason = 'спам';
+  if (!reason) return false;
+  await m.delete().catch(() => {});
+  const note = await m.channel.send(await punish(m.member, reason));
   setTimeout(() => note.delete().catch(() => {}), 10_000);
   return true;
 }
 
 // ---- YouTube
 async function checkVideos() {
-  const out = channel('videos');
-  if (!loaded || !out) return;
-  for (const id of YOUTUBE_CHANNELS.split(',').map((s) => s.trim()).filter(Boolean)) {
+  if (!loaded) return;
+  for (const { id, channel: name } of cfg.youtube) {
+    const out = byName(name);
+    if (!out) continue;
     try {
       const r = await fetch(`https://www.youtube.com/feeds/videos.xml?channel_id=${id}`);
       if (!r.ok) throw new Error('HTTP ' + r.status);
@@ -129,31 +147,33 @@ async function checkVideos() {
 
 // ---- Оқиғалар
 const safe = (fn) => (...a) => fn(...a).catch((e) => console.error(e));
-client.once('clientReady', safe(async () => {
-  const g = await client.guilds.fetch(GUILD_ID).catch(() => null);
-  const perms = [P.ManageChannels, P.ManageRoles, P.ModerateMembers, P.ManageMessages, P.ViewChannel, P.SendMessages, P.EmbedLinks, P.AttachFiles, P.ReadMessageHistory, P.Connect, P.MoveMembers].reduce((a, b) => a | b, 0n);
-  console.log(`Шақыру сілтемесі: https://discord.com/oauth2/authorize?client_id=${client.user.id}&scope=bot+applications.commands&permissions=${perms}`);
-  if (!g) return console.error('Бот серверде жоқ. Жоғарыдағы сілтемемен қосып, қайта іске қос.');
+let started = false;
+async function start() {
+  const g = guild();
+  if (!g || started) return;
+  started = true;
   await g.channels.fetch(); await g.roles.fetch();
   await g.commands.set(commands);
   await load();
   setInterval(save, 5 * 60_000);
   setInterval(checkVideos, 5 * 60_000);
   await checkVideos();
-  console.log('Бот дайын:', client.user.tag);
-  // Баптауға көмек: сервердегі каналдар мен рөлдер тізімі
-  const cats = g.channels.cache.filter((c) => c.parentId === null).sort((x, y) => x.rawPosition - y.rawPosition);
-  for (const c of cats.values()) {
-    console.log(`[құрылым] ${c.type} ${JSON.stringify(c.name)}`);
-    for (const k of g.channels.cache.filter((k) => k.parentId === c.id).sort((x, y) => x.rawPosition - y.rawPosition).values()) console.log(`[құрылым]    ${k.type} ${JSON.stringify(k.name)}`);
-  }
-  console.log('[рөлдер]', JSON.stringify(g.roles.cache.sort((x, y) => y.position - x.position).map((r) => `${r.name}${r.managed ? ' (бот)' : ''}`)));
+  console.log('Бот дайын:', client.user.tag, Object.entries(cfg.channels).map(([k, n]) => `${k}=${channel(k)?.name ?? 'ЖОҚ ' + n}`).join(' '));
+}
+client.once('clientReady', safe(async () => {
+  if (!guild()) console.log(`Бот серверде жоқ. Қосу: https://discord.com/oauth2/authorize?client_id=${client.user.id}&scope=bot+applications.commands&permissions=8`);
+  await start();
 }));
+client.on('guildCreate', safe(start));
 
 client.on('guildMemberAdd', safe(async (m) => {
   if (m.guild.id !== GUILD_ID || m.user.bot) return;
-  if (role(cfg.autoRole)) await m.roles.add(role(cfg.autoRole));
-  await channel('welcome')?.send(`👋 Қош келдің, ${m}! Ойын рөлін мына жерден таңда: ${channel('roles') ?? 'рөл-таңдау'}. Біз қазір **${m.guild.memberCount}** адамбыз.`);
+  const auto = role(cfg.autoRole);
+  // Қате баптаудан қорғау: басқару құқығы бар рөл автоматты түрде берілмейді
+  const risky = [P.Administrator, P.ManageGuild, P.ManageRoles, P.ManageChannels, P.ManageMessages, P.BanMembers, P.KickMembers, P.ModerateMembers];
+  if (auto && !auto.permissions.any(risky)) await m.roles.add(auto).catch((e) => console.error('автороль:', e.message));
+  const pick = channel('roles');
+  await channel('welcome')?.send(`👋 Қош келдің, ${m}!${pick ? ` Ойын рөлін мына жерден таңда: ${pick}.` : ''} Біз қазір **${m.guild.memberCount}** адамбыз.`);
 }));
 
 const guesses = new Map();
@@ -172,21 +192,7 @@ client.on('messageCreate', safe(async (m) => {
 }));
 client.on('messageUpdate', safe(async (_, m) => {
   if (m.partial || m.author?.bot || m.guildId !== GUILD_ID || !loaded) return;
-  await moderate(m);
-}));
-
-// Жеке дауыстық бөлмелер
-const rooms = new Set();
-client.on('voiceStateUpdate', safe(async (a, b) => {
-  if (b.guild.id !== GUILD_ID) return;
-  const lobby = channel('lobby');
-  if (lobby && b.channelId === lobby.id && a.channelId !== b.channelId) {
-    const room = await b.guild.channels.create({ name: `🎮 ${b.member.displayName}`.slice(0, 100), type: T.GuildVoice, parent: lobby.parentId });
-    rooms.add(room.id);
-    await b.setChannel(room).catch(() => {});
-    setTimeout(() => { if (rooms.has(room.id) && !room.members.size) { rooms.delete(room.id); room.delete().catch(() => {}); } }, 5000);
-  }
-  if (a.channelId && a.channelId !== b.channelId && rooms.has(a.channelId) && !a.channel?.members.size) { rooms.delete(a.channelId); await a.channel?.delete(); }
+  await moderate(m, true);
 }));
 
 const quizzes = new Map();
@@ -224,8 +230,7 @@ async function onCommand(i) {
   switch (i.commandName) {
     case 'setup': {
       await i.deferReply({ flags: MessageFlags.Ephemeral });
-      const n = await setup(i.guild);
-      return i.editReply(`✅ Дайын. Жаңа канал саны: ${n}. Бұрынғы каналдарға тиген жоқпын.`);
+      return i.editReply(`Дайын. Бұрынғы каналдарыңа тиген жоқпын.\n${await setup(i.guild)}`);
     }
     case 'rank': { const { xp } = user(target.id), l = levelOf(xp); return i.reply(`📊 ${target.displayName}: **${l}-деңгей**, ${xp} XP. Келесіге ${xpFor(l + 1) - xp} XP қалды.`); }
     case 'top': {
@@ -242,7 +247,19 @@ async function onCommand(i) {
     case 'rps': return i.reply({ content: 'Таңда:', components: [row(RPS.map((r, n) => [`rps:${n}`, r]))] });
     case 'coin': return i.reply(Math.random() < 0.5 ? '🪙 Бүркіт!' : '🪙 Сан!');
     case 'dice': return i.reply(`🎲 ${1 + Math.floor(Math.random() * 6)}`);
-    case 'warns': return i.reply(hush(`${target}: ${user(target.id).warns}/${cfg.warnsBeforeMute}`));
+    case 'warn': case 'mute': case 'unmute': {
+      const m = i.options.getMember('user'), reason = i.options.getString('reason') ?? 'модератор шешімі';
+      if (!m || m.user.bot) return i.reply(hush('Бұл адамға қолдануға болмайды.'));
+      if (i.user.id !== i.guild.ownerId && i.member.roles.highest.comparePositionTo(m.roles.highest) <= 0) return i.reply(hush('Оның рөлі сенікінен төмен емес.'));
+      if (i.commandName === 'warn') return i.reply(await punish(m, reason, i.user));
+      if (!m.moderatable) return i.reply(hush('Бот рөлі төмен. Сервер баптауында бот рөлін жоғары көтер.'));
+      if (i.commandName === 'unmute') { await m.timeout(null); await modlog('🔊 Мут алынды', m, i.user, reason, 0x2ecc71); return i.reply(hush(`${m} муты алынды.`)); }
+      const min = i.options.getInteger('minutes');
+      await m.timeout(min * 60_000, reason);
+      await modlog(`🔇 Мут: ${span(min)}`, m, i.user, reason, 0xe74c3c);
+      return i.reply(`🔇 ${m}, ${span(min)} мут. Себебі: ${reason}`);
+    }
+    case 'warns': return i.reply(hush(`${target}: ${user(target.id).warns} ескерту`));
     case 'clearwarns': user(target.id).warns = 0; dirty = true; return i.reply(hush(`${target} ескертулері өшірілді.`));
   }
 }
