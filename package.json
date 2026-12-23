@@ -1,0 +1,9 @@
+{
+  "name": "community-bot",
+  "version": "1.0.0",
+  "private": true,
+  "main": "index.js",
+  "scripts": { "start": "node index.js", "test": "node --test" },
+  "engines": { "node": ">=20" },
+  "dependencies": { "discord.js": "^14.22.0" }
+}
