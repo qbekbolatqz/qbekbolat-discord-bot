@@ -73,6 +73,7 @@ async function setup(g) {
   const lines = Object.entries(cfg.channels).map(([k, n]) => `${channel(k) ? '✅' : '❌'} ${n}`);
   const top = g.members.me.roles.highest;
   const auto = role(cfg.autoRole);
+  if (auto?.permissions.any(risky)) lines.push(`⚠️ «${auto.name}» рөлінде басқару құқығы бар, сондықтан автоматты берілмейді`);
   if (!auto) lines.push(`❌ автороль табылмады: ${cfg.autoRole}`);
   else lines.push(top.comparePositionTo(auto) > 0 ? `✅ автороль: ${auto.name}` : `⚠️ Сервер баптауы → Рөлдер: «${top.name}» рөлін «${auto.name}» рөлінен жоғары қой`);
   return lines.join('\n');
@@ -147,6 +148,8 @@ async function checkVideos() {
 
 // ---- Оқиғалар
 const safe = (fn) => (...a) => fn(...a).catch((e) => console.error(e));
+// Қате баптаудан қорғау: басқару құқығы бар рөл автоматты түрде берілмейді
+const risky = [P.Administrator, P.ManageGuild, P.ManageRoles, P.ManageChannels, P.ManageMessages, P.BanMembers, P.KickMembers, P.ModerateMembers];
 let started = false;
 async function start() {
   const g = guild();
@@ -158,6 +161,8 @@ async function start() {
   setInterval(save, 5 * 60_000);
   setInterval(checkVideos, 5 * 60_000);
   await checkVideos();
+  const top = g.members.me?.roles.highest;
+  for (const r of [...g.roles.cache.values()].sort((x, y) => y.position - x.position)) console.log(`[рөл] ${r.position} ${r.name}${r.managed ? ' (бот)' : ''} | бере алады: ${!r.managed && r.id !== g.id && top?.comparePositionTo(r) > 0 ? 'иә' : 'жоқ'} | басқару құқығы: ${r.permissions.any(risky) ? 'бар' : 'жоқ'}`);
   console.log('Бот дайын:', client.user.tag, Object.entries(cfg.channels).map(([k, n]) => `${k}=${channel(k)?.name ?? 'ЖОҚ ' + n}`).join(' '));
 }
 client.once('clientReady', safe(async () => {
@@ -169,8 +174,6 @@ client.on('guildCreate', safe(start));
 client.on('guildMemberAdd', safe(async (m) => {
   if (m.guild.id !== GUILD_ID || m.user.bot) return;
   const auto = role(cfg.autoRole);
-  // Қате баптаудан қорғау: басқару құқығы бар рөл автоматты түрде берілмейді
-  const risky = [P.Administrator, P.ManageGuild, P.ManageRoles, P.ManageChannels, P.ManageMessages, P.BanMembers, P.KickMembers, P.ModerateMembers];
   if (auto && !auto.permissions.any(risky)) await m.roles.add(auto).catch((e) => console.error('автороль:', e.message));
   const pick = channel('roles');
   await channel('welcome')?.send(`👋 Қош келдің, ${m}!${pick ? ` Ойын рөлін мына жерден таңда: ${pick}.` : ''} Біз қазір **${m.guild.memberCount}** адамбыз.`);
