@@ -1,18 +1,11 @@
 // Осы файлды еркін өзгерте бер.
 module.exports = {
   autoRole: '🎮 Балалар',
-  gameRoles: [
-    { name: 'Minecraft', emoji: '⛏️', color: 0x57a639 },
-    { name: 'Roblox', emoji: '🟥', color: 0xe2231a },
-    { name: "Garry's Mod", emoji: '🔧', color: 0x1194f0 },
-    { name: "Who's Your Daddy", emoji: '🍼', color: 0xf5b041 },
-  ],
-  // Деңгейге жеткенде берілетін рөлдер
-  levelRoles: [
-    { level: 5, name: 'Белсенді', color: 0x3498db },
-    { level: 15, name: 'Ардагер', color: 0x9b59b6 },
-    { level: 30, name: 'Аңыз', color: 0xf1c40f },
-  ],
+  // Қосымша рөлдер өшірулі. Керек болса, тізімге қосып, /setup жаз.
+  // Мысал: { name: 'Minecraft', emoji: '⛏️', color: 0x57a639 }
+  gameRoles: [],
+  // Мысал: { level: 5, name: 'Белсенді', color: 0x3498db }
+  levelRoles: [],
   // Сервердегі дайын каналдар. Эмодзи мен сызықшаны жазбаса да болады. Керек емесін null қыл.
   channels: {
     welcome: 'қош-келдің',

@@ -61,7 +61,7 @@ async function setup(g) {
     ],
   });
   const out = channel('roles');
-  if (out) {
+  if (out && cfg.gameRoles.length) {
     const post = {
       embeds: [new EmbedBuilder().setTitle('🎮 Қай ойынды ойнайсың?').setColor(0x2ecc71).setDescription('Батырманы бассаң рөл беріледі, қайта бассаң алынады.')],
       components: [new ActionRowBuilder().addComponents(cfg.gameRoles.map((r, i) => new ButtonBuilder().setCustomId(`role:${i}`).setLabel(r.name).setEmoji(r.emoji).setStyle(ButtonStyle.Secondary)))],
@@ -70,7 +70,7 @@ async function setup(g) {
     await (old ? old.edit(post) : out.send(post));
   }
   dirty = true; await save();
-  const lines = Object.entries(cfg.channels).map(([k, n]) => `${channel(k) ? '✅' : '❌'} ${n}`);
+  const lines = Object.entries(cfg.channels).filter(([k]) => k !== 'roles' || cfg.gameRoles.length).map(([k, n]) => `${channel(k) ? '✅' : '❌'} ${n}`);
   const top = g.members.me.roles.highest;
   const auto = role(cfg.autoRole);
   if (auto?.permissions.any(risky)) lines.push(`⚠️ «${auto.name}» рөлінде басқару құқығы бар, сондықтан автоматты берілмейді`);
@@ -175,7 +175,7 @@ client.on('guildMemberAdd', safe(async (m) => {
   if (m.guild.id !== GUILD_ID || m.user.bot) return;
   const auto = role(cfg.autoRole);
   if (auto && !auto.permissions.any(risky)) await m.roles.add(auto).catch((e) => console.error('автороль:', e.message));
-  const pick = channel('roles');
+  const pick = cfg.gameRoles.length && channel('roles');
   await channel('welcome')?.send(`👋 Қош келдің, ${m}!${pick ? ` Ойын рөлін мына жерден таңда: ${pick}.` : ''} Біз қазір **${m.guild.memberCount}** адамбыз.`);
 }));
 

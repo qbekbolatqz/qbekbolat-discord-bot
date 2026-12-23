@@ -1,7 +1,7 @@
 const { SlashCommandBuilder: C, PermissionFlagsBits: P } = require('discord.js');
 const c = (n, d) => new C().setName(n).setDescription(d);
 module.exports = [
-  c('setup', 'Рөлдер мен рөл таңдау батырмаларын жасау (ештеңе өшірмейді)').setDefaultMemberPermissions(P.Administrator),
+  c('setup', 'Ботты баптау және тексеру (ештеңе өшірмейді)').setDefaultMemberPermissions(P.Administrator),
   c('rank', 'Деңгейіңді көру').addUserOption((o) => o.setName('user').setDescription('Кімнің деңгейі')),
   c('top', 'Ең белсенді 10 адам'),
   c('quiz', 'Ойындар туралы викторина'),
