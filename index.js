@@ -141,6 +141,13 @@ client.once('clientReady', safe(async () => {
   setInterval(checkVideos, 5 * 60_000);
   await checkVideos();
   console.log('Бот дайын:', client.user.tag);
+  // Баптауға көмек: сервердегі каналдар мен рөлдер тізімі
+  const cats = g.channels.cache.filter((c) => c.parentId === null).sort((x, y) => x.rawPosition - y.rawPosition);
+  for (const c of cats.values()) {
+    console.log(`[құрылым] ${c.type} ${JSON.stringify(c.name)}`);
+    for (const k of g.channels.cache.filter((k) => k.parentId === c.id).sort((x, y) => x.rawPosition - y.rawPosition).values()) console.log(`[құрылым]    ${k.type} ${JSON.stringify(k.name)}`);
+  }
+  console.log('[рөлдер]', JSON.stringify(g.roles.cache.sort((x, y) => y.position - x.position).map((r) => `${r.name}${r.managed ? ' (бот)' : ''}`)));
 }));
 
 client.on('guildMemberAdd', safe(async (m) => {
