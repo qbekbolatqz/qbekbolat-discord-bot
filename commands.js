@@ -2,6 +2,8 @@ const { SlashCommandBuilder: C, PermissionFlagsBits: P } = require('discord.js')
 const c = (n, d) => new C().setName(n).setDescription(d);
 module.exports = [
   c('setup', 'Ботты баптау және тексеру (ештеңе өшірмейді)').setDefaultMemberPermissions(P.Administrator),
+  c('welcometest', 'Сәлемдесу баннерін тек өзіңе көрсету').setDefaultMemberPermissions(P.ManageGuild),
+  c('banner', 'Сәлемдесу баннерінің фонын ауыстыру (сурет қоспасаң, бастапқысы қайтады)').setDefaultMemberPermissions(P.ManageGuild).addAttachmentOption((o) => o.setName('image').setDescription('Көлденең сурет, 1024×400 шамасында')),
   c('rank', 'Деңгейіңді көру').addUserOption((o) => o.setName('user').setDescription('Кімнің деңгейі')),
   c('top', 'Ең белсенді 10 адам'),
   c('quiz', 'Ойындар туралы викторина'),

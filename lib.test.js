@@ -7,7 +7,7 @@ t('сүзгі', () => {
 });
 t('деңгей', () => { for (let l = 0; l < 50; l++) a.equal(levelOf(xpFor(l)), l); });
 t('feed', () => a.deepEqual(parseFeed('<feed><published>2020-01-01T00:00:00Z</published><entry><yt:videoId>abc</yt:videoId><published>2026-01-01T00:00:00+00:00</published></entry></feed>'), [{ id: 'abc', published: Date.parse('2026-01-01') }]));
-t('командалар', () => { a.equal(require('./commands').length, 13); a.ok(gameRoles.length <= 5); for (const q of quiz) a.equal(new Set(q.a).size, 4); });
+t('командалар', () => { a.equal(require('./commands').length, 15); a.ok(gameRoles.length <= 5); for (const q of quiz) a.equal(new Set(q.a).size, 4); });
 t('канал аттары', () => {
   a.equal(norm('😽・қош-келдің'), norm('қош-келдің')); a.equal(norm('━━━ 🛡️ ӘКІМШІЛІК ━━━'), norm('ӘКІМШІЛІК'));
   a.notEqual(norm('🤖・бот-командалары'), norm('командалар'));

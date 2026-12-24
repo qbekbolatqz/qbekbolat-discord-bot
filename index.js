@@ -3,6 +3,7 @@ const { Client, GatewayIntentBits: I, PermissionFlagsBits: P, ChannelType: T, Ac
 const cfg = require('./config');
 const { norm, hasInvite, muteFor, spamTracker, hasBadWord, levelOf, xpFor, parseFeed, shuffle } = require('./lib');
 const commands = require('./commands');
+const { welcomeBanner } = require('./banner');
 
 const { DISCORD_TOKEN, GUILD_ID, PORT = 3000 } = process.env;
 if (!DISCORD_TOKEN || !GUILD_ID) { console.error('DISCORD_TOKEN және GUILD_ID айнымалыларын қой.'); process.exit(1); }
@@ -23,11 +24,30 @@ const byName = (name) => name && guild()?.channels.cache.find((c) => TEXT.includ
 const channel = (key) => byName(cfg.channels[key]);
 const role = (name) => guild()?.roles.cache.find((r) => r.name === name);
 
+let background = null; // /banner арқылы қойылған сурет
+async function fetchImage(url) {
+  const r = await fetch(url, { signal: AbortSignal.timeout(10_000) });
+  if (!r.ok) throw new Error('HTTP ' + r.status);
+  return Buffer.from(await r.arrayBuffer());
+}
+async function ensureStore(g) {
+  return byName('bot-data') ?? g.channels.create({
+    name: 'bot-data', type: T.GuildText,
+    parent: g.channels.cache.find((c) => c.type === T.GuildCategory && norm(c.name) === norm(cfg.adminCategory))?.id,
+    permissionOverwrites: [
+      { id: g.id, deny: [P.ViewChannel] },
+      { id: client.user.id, allow: [P.ViewChannel, P.SendMessages, P.AttachFiles, P.ReadMessageHistory] },
+    ],
+  });
+}
 async function load() {
   const store = byName('bot-data');
   if (store) {
     const msgs = await store.messages.fetch({ limit: 20 });
-    const url = msgs.find((m) => m.author.id === client.user.id && m.attachments.size)?.attachments.first().url;
+    const mine = (name) => msgs.find((m) => m.author.id === client.user.id && m.attachments.first()?.name.startsWith(name))?.attachments.first().url;
+    const bg = mine('banner');
+    if (bg) background = await fetchImage(bg).catch((e) => { console.error('баннер:', e.message); return null; });
+    const url = mine('data');
     if (url) {
       const r = await fetch(url);
       if (!r.ok) throw new Error('дерек жүктелмеді: ' + r.status);
@@ -43,7 +63,7 @@ async function save() {
   try {
     const sent = await store.send({ files: [{ attachment: Buffer.from(JSON.stringify(data)), name: 'data.json' }] });
     const old = await store.messages.fetch({ limit: 20, before: sent.id });
-    for (const m of [...old.filter((m) => m.author.id === client.user.id).values()].slice(2)) await m.delete();
+    for (const m of [...old.filter((m) => m.author.id === client.user.id && m.attachments.first()?.name === 'data.json').values()].slice(2)) await m.delete();
   } catch (e) { dirty = true; console.error('сақтау қатесі', e.message); }
 }
 
@@ -52,14 +72,7 @@ async function setup(g) {
   await g.channels.fetch(); await g.roles.fetch();
   for (const r of [...cfg.gameRoles, ...cfg.levelRoles]) if (!role(r.name)) await g.roles.create({ name: r.name, colors: { primaryColor: r.color }, permissions: [] });
   const me = client.user.id;
-  if (!byName('bot-data')) await g.channels.create({
-    name: 'bot-data', type: T.GuildText,
-    parent: g.channels.cache.find((c) => c.type === T.GuildCategory && norm(c.name) === norm(cfg.adminCategory))?.id,
-    permissionOverwrites: [
-      { id: g.id, deny: [P.ViewChannel] },
-      { id: me, allow: [P.ViewChannel, P.SendMessages, P.AttachFiles, P.ReadMessageHistory] },
-    ],
-  });
+  await ensureStore(g);
   const out = channel('roles');
   if (out && cfg.gameRoles.length) {
     const post = {
@@ -158,11 +171,14 @@ async function start() {
   await g.channels.fetch(); await g.roles.fetch();
   await g.commands.set(commands);
   await load();
+  await catchUp(g).catch((e) => console.error('сәлемдесу:', e.message));
+  await save();
   setInterval(save, 5 * 60_000);
   setInterval(checkVideos, 5 * 60_000);
   await checkVideos();
   const top = g.members.me?.roles.highest;
   for (const r of [...g.roles.cache.values()].sort((x, y) => y.position - x.position)) console.log(`[рөл] ${r.position} ${r.name}${r.managed ? ' (бот)' : ''} | бере алады: ${!r.managed && r.id !== g.id && top?.comparePositionTo(r) > 0 ? 'иә' : 'жоқ'} | басқару құқығы: ${r.permissions.any(risky) ? 'бар' : 'жоқ'}`);
+  console.log('Сақтау каналы:', byName('bot-data') ? 'бар' : 'ЖОҚ, /setup жазылмаған');
   console.log('Бот дайын:', client.user.tag, Object.entries(cfg.channels).map(([k, n]) => `${k}=${channel(k)?.name ?? 'ЖОҚ ' + n}`).join(' '));
 }
 client.once('clientReady', safe(async () => {
@@ -171,12 +187,33 @@ client.once('clientReady', safe(async () => {
 }));
 client.on('guildCreate', safe(start));
 
-client.on('guildMemberAdd', safe(async (m) => {
-  if (m.guild.id !== GUILD_ID || m.user.bot) return;
+async function greeting(m) {
+  const pick = cfg.gameRoles.length && channel('roles');
+  const content = `👋 Қош келдің, ${m}!${pick ? ` Ойын рөлін мына жерден таңда: ${pick}.` : ''} Біз қазір **${m.guild.memberCount}** адамбыз.`;
+  try {
+    const avatar = await fetchImage(m.displayAvatarURL({ extension: 'png', size: 256, forceStatic: true })).catch(() => null);
+    const png = await welcomeBanner({ name: m.displayName, server: m.guild.name, count: m.guild.memberCount, avatar, background });
+    return { content, files: [{ attachment: png, name: 'qosh-keldin.png' }] };
+  } catch (e) { console.error('баннер:', e.message); return { content }; }
+}
+async function welcome(m) {
   const auto = role(cfg.autoRole);
   if (auto && !auto.permissions.any(risky)) await m.roles.add(auto).catch((e) => console.error('автороль:', e.message));
-  const pick = cfg.gameRoles.length && channel('roles');
-  await channel('welcome')?.send(`👋 Қош келдің, ${m}!${pick ? ` Ойын рөлін мына жерден таңда: ${pick}.` : ''} Біз қазір **${m.guild.memberCount}** адамбыз.`);
+  const out = channel('welcome');
+  if (out) await out.send(await greeting(m)); else console.error('қош-келдің каналы табылмады');
+  data.greeted = Math.max(data.greeted ?? 0, m.joinedTimestamp ?? Date.now()); dirty = true;
+  console.log('Сәлемдесу жіберілді');
+}
+// Бот өшіп тұрғанда кіргендермен қосылған соң амандасады
+async function catchUp(g) {
+  if (!data.greeted) { data.greeted = Date.now(); dirty = true; return; }
+  const since = data.greeted;
+  const missed = [...(await g.members.fetch()).values()].filter((m) => !m.user.bot && m.joinedTimestamp > since).sort((a, b) => a.joinedTimestamp - b.joinedTimestamp);
+  for (const m of missed.slice(-10)) await welcome(m).catch((e) => console.error('сәлемдесу:', e.message));
+}
+client.on('guildMemberAdd', safe(async (m) => {
+  if (m.guild.id !== GUILD_ID || m.user.bot || !loaded) return;
+  await welcome(m); await save();
 }));
 
 const guesses = new Map();
@@ -234,6 +271,23 @@ async function onCommand(i) {
     case 'setup': {
       await i.deferReply({ flags: MessageFlags.Ephemeral });
       return i.editReply(`Дайын. Бұрынғы каналдарыңа тиген жоқпын.\n${await setup(i.guild)}`);
+    }
+    case 'welcometest': {
+      await i.deferReply({ flags: MessageFlags.Ephemeral });
+      return i.editReply(await greeting(i.member));
+    }
+    case 'banner': {
+      await i.deferReply({ flags: MessageFlags.Ephemeral });
+      const file = i.options.getAttachment('image');
+      if (file && (!/^image\/(png|jpeg|webp)$/.test(file.contentType ?? '') || file.size > 8_000_000 || file.width * file.height > 16_000_000)) return i.editReply('PNG, JPG не WEBP сурет жібер, 8 МБ-тан аспасын.');
+      const img = file && await fetchImage(file.url);
+      const store = await ensureStore(i.guild);
+      const old = (await store.messages.fetch({ limit: 20 })).filter((m) => m.author.id === client.user.id && m.attachments.first()?.name.startsWith('banner'));
+      if (img) await store.send({ files: [{ attachment: img, name: 'banner.png' }] });
+      for (const m of old.values()) await m.delete();
+      background = img ?? null;
+      const g = await greeting(i.member);
+      return i.editReply({ ...g, content: `${img ? '✅ Баннер фоны ауысты.' : '✅ Бастапқы фон қайтарылды.'} Көрінісі мынадай:` });
     }
     case 'rank': { const { xp } = user(target.id), l = levelOf(xp); return i.reply(`📊 ${target.displayName}: **${l}-деңгей**, ${xp} XP. Келесіге ${xpFor(l + 1) - xp} XP қалды.`); }
     case 'top': {
