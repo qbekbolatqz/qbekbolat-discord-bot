@@ -163,6 +163,18 @@ async function checkVideos() {
 const safe = (fn) => (...a) => fn(...a).catch((e) => console.error(e));
 // Қате баптаудан қорғау: басқару құқығы бар рөл автоматты түрде берілмейді
 const risky = [P.Administrator, P.ManageGuild, P.ManageRoles, P.ManageChannels, P.ManageMessages, P.BanMembers, P.KickMembers, P.ModerateMembers];
+// қош-келдің каналын бір рет «тек оқу» режиміне қояды. Кейін қолмен өзгертсең, бот қайта тиіспейді.
+async function lockWelcome(g) {
+  const ch = channel('welcome');
+  if (!ch) return;
+  if (!data.welcomeLocked) {
+    await ch.permissionOverwrites.edit(client.user.id, { ViewChannel: true, SendMessages: true, EmbedLinks: true, AttachFiles: true });
+    await ch.permissionOverwrites.edit(g.id, { SendMessages: false, SendMessagesInThreads: false, CreatePublicThreads: false, CreatePrivateThreads: false });
+    data.welcomeLocked = true; dirty = true;
+  }
+  const can = (r, p) => ch.permissionsFor(r)?.has(p);
+  console.log(`[қош-келдің] бәрі көреді: ${can(g.id, P.ViewChannel) ? 'иә' : 'жоқ'} | бәрі жаза алады: ${can(g.id, P.SendMessages) ? 'иә' : 'жоқ'} | бот жаза алады: ${can(g.members.me, P.SendMessages) ? 'иә' : 'жоқ'} | жаза алатын рөлдер: ${g.roles.cache.filter((r) => r.id !== g.id && can(r, P.SendMessages)).map((r) => r.name).join(', ') || 'жоқ'}`);
+}
 let started = false;
 async function start() {
   const g = guild();
@@ -172,6 +184,7 @@ async function start() {
   await g.commands.set(commands);
   await load();
   await catchUp(g).catch((e) => console.error('сәлемдесу:', e.message));
+  await lockWelcome(g).catch((e) => console.error('қош-келдің құлпы:', e.message));
   await save();
   setInterval(save, 5 * 60_000);
   setInterval(checkVideos, 5 * 60_000);
